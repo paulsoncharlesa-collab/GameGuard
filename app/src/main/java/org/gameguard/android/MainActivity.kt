@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,15 +62,15 @@ private fun GameGuardApp(onStart: () -> Unit, onStop: () -> Unit, readDnsLog: ()
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.Top,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("GameGuard", style = MaterialTheme.typography.headlineLarge)
                 Text("Local DNS ad-domain filtering", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     if (enabled) "Protection requested. Check the Android VPN indicator."
-                    else "GameGuard is ready to request Android VPN permission.",
+                    else "Tap Start protection to activate the local DNS filter. Android may show a VPN approval screen the first time. If permission was already granted, Android may start without showing it again.",
                     modifier = Modifier.padding(top = 24.dp), style = MaterialTheme.typography.bodyMedium
                 )
                 Button(onClick = {
@@ -81,12 +83,12 @@ private fun GameGuardApp(onStart: () -> Unit, onStop: () -> Unit, readDnsLog: ()
                     Text("Refresh DNS activity")
                 }
                 Text(
-                    if (dnsLog.isBlank()) "After testing an app, tap Refresh DNS activity to see the domains it contacted. This history stays on this phone."
+                    if (dnsLog.isBlank()) "No DNS activity recorded yet. After starting protection, use another app and return here to refresh. This history stays on this phone."
                     else "Recent DNS activity (stored only on this phone):\n$dnsLog",
                     modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Only DNS requests are routed through GameGuard. Other app traffic stays on its normal network path. The blocklist stays conservative until app-specific ad domains are identified.",
+                    "Only DNS requests are routed through GameGuard. Other app traffic stays on its normal network path. The blocklist is conservative; some ads may still appear.",
                     modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
                 )
             }
