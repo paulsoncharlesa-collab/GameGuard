@@ -27,7 +27,14 @@ import org.gameguard.android.vpn.GameGuardVpnService
 
 class MainActivity : ComponentActivity() {
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) startProtection()
+        if (result.resultCode == Activity.RESULT_OK) {
+            startProtection()
+        } else {
+            getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+                .putString("service_status", "permission_denied")
+                .putString("service_detail", "VPN permission was not approved")
+                .apply()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,12 +46,24 @@ class MainActivity : ComponentActivity() {
                     if (prepareIntent == null) startProtection() else vpnPermission.launch(prepareIntent)
                 },
                 onStop = { stopProtection() },
-                readDnsLog = { getSharedPreferences("gameguard_local", MODE_PRIVATE).getString("recent_dns", "").orEmpty() }
+                readDnsLog = { getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).getString("recent_dns", "").orEmpty() },
+                readStatus = {
+                    val prefs = getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE)
+                    val status = prefs.getString("service_status", "not_started").orEmpty()
+                    val detail = prefs.getString("service_detail", "Protection has not been started").orEmpty()
+                    val blocked = prefs.getInt("blocked_count", 0)
+                    val allowed = prefs.getInt("allowed_count", 0)
+                    "$status|$detail|DNS lookups: $blocked blocked, $allowed allowed"
+                }
             )
         }
     }
 
     private fun startProtection() {
+        getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+            .putString("service_status", "starting")
+            .putString("service_detail", "Starting the local DNS filter")
+            .apply()
         val intent = Intent(this, GameGuardVpnService::class.java).setAction(GameGuardVpnService.ACTION_START)
         ContextCompat.startForegroundService(this, intent)
     }
@@ -56,9 +75,16 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GameGuardApp(onStart: () -> Unit, onStop: () -> Unit, readDnsLog: () -> String) {
-    var enabled by remember { mutableStateOf(false) }
+private fun GameGuardApp(
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    readDnsLog: () -> String,
+    readStatus: () -> String
+) {
     var dnsLog by remember { mutableStateOf("") }
+    var serviceStatus by remember { mutableStateOf(readStatus()) }
+    val state = serviceStatus.substringBefore("|")
+    val isStartingOrRunning = state == "starting" || state == "running"
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -69,26 +95,33 @@ private fun GameGuardApp(onStart: () -> Unit, onStop: () -> Unit, readDnsLog: ()
                 Text("GameGuard", style = MaterialTheme.typography.headlineLarge)
                 Text("Local DNS ad-domain filtering", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    if (enabled) "Protection requested. Check the Android VPN indicator."
-                    else "Tap Start protection to activate the local DNS filter. Android may show a VPN approval screen the first time. If permission was already granted, Android may start without showing it again.",
-                    modifier = Modifier.padding(top = 24.dp), style = MaterialTheme.typography.bodyMedium
+                    "VPN status: $serviceStatus".replace("|", "\n"),
+                    modifier = Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodyMedium
                 )
                 Button(onClick = {
-                    if (enabled) onStop() else onStart()
-                    enabled = !enabled
+                    if (isStartingOrRunning) {
+                        onStop()
+                        serviceStatus = "stopping|Stopping local DNS protection"
+                    } else {
+                        onStart()
+                        serviceStatus = "starting|Waiting for Android VPN approval or service startup"
+                    }
                 }, modifier = Modifier.padding(top = 20.dp)) {
-                    Text(if (enabled) "Stop protection" else "Start protection")
+                    Text(if (isStartingOrRunning) "Stop protection" else "Start protection")
                 }
-                OutlinedButton(onClick = { dnsLog = readDnsLog() }, modifier = Modifier.padding(top = 12.dp)) {
-                    Text("Refresh DNS activity")
+                OutlinedButton(onClick = {
+                    dnsLog = readDnsLog()
+                    serviceStatus = readStatus()
+                }, modifier = Modifier.padding(top = 12.dp)) {
+                    Text("Refresh status & DNS activity")
                 }
                 Text(
-                    if (dnsLog.isBlank()) "No DNS activity recorded yet. After starting protection, use another app and return here to refresh. This history stays on this phone."
+                    if (dnsLog.isBlank()) "No DNS activity recorded yet. Start protection, use another app, then refresh. DNS history stays on this phone."
                     else "Recent DNS activity (stored only on this phone):\n$dnsLog",
-                    modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall
+                    modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Only DNS requests are routed through GameGuard. Other app traffic stays on its normal network path. The blocklist is conservative; some ads may still appear.",
+                    "Only DNS requests are routed through GameGuard. Other app traffic stays on its normal network path. Some ad-supported app features may be affected by broader blocking rules; disable protection if an app stops working.",
                     modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
                 )
             }
