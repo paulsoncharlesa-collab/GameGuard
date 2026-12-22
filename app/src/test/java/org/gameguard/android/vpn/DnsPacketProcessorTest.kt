@@ -12,7 +12,7 @@ class DnsPacketProcessorTest {
         val response = DnsPacketProcessor.process(packetFor("ads.example.test"), filter) { called = true; it }
         assertNotNull(response)
         assertFalse(called)
-        assertEquals(0x83, response!![29].toInt() and 0xff)
+        assertEquals(0x83, response!![31].toInt() and 0xff)
     }
 
     @Test fun forwardsUnmatchedDnsQuestionToUpstream() {
