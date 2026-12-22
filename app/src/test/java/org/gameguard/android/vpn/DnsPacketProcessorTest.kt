@@ -9,7 +9,7 @@ class DnsPacketProcessorTest {
 
     @Test fun blocksMatchingDnsQuestionWithoutCallingUpstream() {
         var called = false
-        val response = DnsPacketProcessor.process(packetFor("ads.example.test"), filter) { called = true; it }
+        val response = DnsPacketProcessor.process(packetFor("ads.example.test"), filter, upstream = { called = true; it })
         assertNotNull(response)
         assertFalse(called)
         assertEquals(0x83, response!![31].toInt() and 0xff)
@@ -18,7 +18,7 @@ class DnsPacketProcessorTest {
     @Test fun forwardsUnmatchedDnsQuestionToUpstream() {
         var called = false
         val upstreamReply = dnsQuery("content.example.test").also { it[2] = 0x81.toByte(); it[3] = 0x80.toByte() }
-        val response = DnsPacketProcessor.process(packetFor("content.example.test"), filter) { called = true; upstreamReply }
+        val response = DnsPacketProcessor.process(packetFor("content.example.test"), filter, upstream = { called = true; upstreamReply })
         assertNotNull(response)
         assertTrue(called)
         assertEquals(0x80, response!![31].toInt() and 0xff)
@@ -26,7 +26,7 @@ class DnsPacketProcessorTest {
 
     @Test fun ignoresNonDnsTraffic() {
         val packet = packetFor("content.example.test").also { it[9] = 6 }
-        assertNull(DnsPacketProcessor.process(packet, filter) { it })
+        assertNull(DnsPacketProcessor.process(packet, filter, upstream = { it }))
     }
 
     private fun packetFor(host: String): ByteArray {
