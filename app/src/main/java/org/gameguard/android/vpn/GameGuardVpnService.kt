@@ -129,11 +129,13 @@ class GameGuardVpnService : VpnService() {
     }
 
     private fun stopFiltering() {
+        val wasActive = running.get() || tun != null
         running.set(false)
         try { tun?.close() } catch (_: Exception) { }
         tun = null
         worker = null
-        setServiceState("stopped", "Local DNS protection is stopped")
+        // Preserve a startup error so the screen can explain why the VPN did not start.
+        if (wasActive) setServiceState("stopped", "Local DNS protection is stopped")
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
