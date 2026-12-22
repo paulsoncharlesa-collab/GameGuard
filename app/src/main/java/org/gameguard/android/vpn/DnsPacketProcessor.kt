@@ -3,7 +3,7 @@ package org.gameguard.android.vpn
 import org.gameguard.android.filter.AdDomainFilter
 
 internal object DnsPacketProcessor {
-    fun process(packet: ByteArray, filter: AdDomainFilter, upstream: (ByteArray) -> ByteArray?): ByteArray? {
+    fun process(packet: ByteArray, filter: AdDomainFilter, upstream: (ByteArray) -> ByteArray?, onDomain: (String, Boolean) -> Unit = { _, _ -> }): ByteArray? {
         if (packet.size < 28 || ((packet[0].toInt() ushr 4) and 0x0f) != 4) return null
         val ipHeaderLength = (packet[0].toInt() and 0x0f) * 4
         if (ipHeaderLength < 20 || packet.size < ipHeaderLength + 8) return null
@@ -15,7 +15,9 @@ internal object DnsPacketProcessor {
         if (destinationPort != 53 || udpLength < 20 || udpOffset + udpLength > packet.size) return null
         val query = packet.copyOfRange(udpOffset + 8, udpOffset + udpLength)
         val host = dnsQuestionHost(query) ?: return null
-        val dnsResponse = if (filter.shouldBlock(host)) blockedResponse(query) else upstream(query) ?: return null
+        val blocked = filter.shouldBlock(host)
+        onDomain(host, blocked)
+        val dnsResponse = if (blocked) blockedResponse(query) else upstream(query) ?: return null
         return buildIpv4UdpResponse(packet, ipHeaderLength, sourcePort, destinationPort, dnsResponse)
     }
 
