@@ -35,31 +35,42 @@ class GameGuardVpnService : VpnService() {
     }
 
     private fun startFiltering() {
-        val descriptor = Builder()
-            .setSession("GameGuard local DNS filter")
-            .setMtu(1500)
-            .addAddress(VPN_ADDRESS, 32)
-            .addDnsServer(DNS_ADDRESS)
-            .addRoute(DNS_ADDRESS, 32)
-            .establish()
+        setServiceState("starting", "Creating the local DNS-only VPN")
+        val descriptor = try {
+            Builder()
+                .setSession("GameGuard local DNS filter")
+                .setMtu(1500)
+                .addAddress(VPN_ADDRESS, 32)
+                .addDnsServer(DNS_ADDRESS)
+                .addRoute(DNS_ADDRESS, 32)
+                .establish()
+        } catch (error: Exception) {
+            setServiceState("error", "Could not establish VPN: ${error.message ?: error.javaClass.simpleName}")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
         if (descriptor == null) {
+            setServiceState("error", "Android did not establish the VPN interface. Check VPN permission and system VPN settings.")
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
         tun = descriptor
+        val filter = AdDomainFilter(DEFAULT_BLOCKED_DOMAINS)
         running.set(true)
+        setServiceState("running", "Local DNS filter active; ${filter.ruleCount()} domain rules loaded")
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification("Local DNS protection is running"))
         worker = thread(name = "GameGuard-DNS", isDaemon = true) {
-            processPackets(descriptor)
+            processPackets(descriptor, filter)
         }
     }
 
-    private fun processPackets(descriptor: ParcelFileDescriptor) {
+    private fun processPackets(descriptor: ParcelFileDescriptor, filter: AdDomainFilter) {
         val input = FileInputStream(descriptor.fileDescriptor)
         val output = FileOutputStream(descriptor.fileDescriptor)
         val buffer = ByteArray(32767)
-        val filter = AdDomainFilter(DEFAULT_BLOCKED_DOMAINS)
         try {
             while (running.get()) {
                 val length = input.read(buffer)
@@ -79,13 +90,27 @@ class GameGuardVpnService : VpnService() {
     }
 
     private fun recordDnsLookup(host: String, blocked: Boolean) {
-        // Recent DNS activity is stored locally for troubleshooting; nothing is uploaded.
-        val prefs = getSharedPreferences("gameguard_local", MODE_PRIVATE)
+        // DNS history and counters stay in private app storage; nothing is uploaded.
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         val previous = prefs.getString("recent_dns", "").orEmpty()
         val line = (if (blocked) "BLOCKED " else "ALLOWED ") + host
         val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() })
             .distinct().take(100)
-        prefs.edit().putString("recent_dns", entries.joinToString("\n")).apply()
+        val blockedCount = prefs.getInt("blocked_count", 0) + if (blocked) 1 else 0
+        val allowedCount = prefs.getInt("allowed_count", 0) + if (blocked) 0 else 1
+        prefs.edit()
+            .putString("recent_dns", entries.joinToString("\n"))
+            .putInt("blocked_count", blockedCount)
+            .putInt("allowed_count", allowedCount)
+            .putLong("last_dns_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun setServiceState(state: String, detail: String) {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString("service_status", state)
+            .putString("service_detail", detail)
+            .apply()
     }
 
     private fun forwardDns(query: ByteArray): ByteArray? = try {
@@ -108,6 +133,7 @@ class GameGuardVpnService : VpnService() {
         try { tun?.close() } catch (_: Exception) { }
         tun = null
         worker = null
+        setServiceState("stopped", "Local DNS protection is stopped")
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -140,14 +166,26 @@ class GameGuardVpnService : VpnService() {
     companion object {
         const val ACTION_START = "org.gameguard.android.vpn.START"
         const val ACTION_STOP = "org.gameguard.android.vpn.STOP"
+        const val PREFERENCES = "gameguard_local"
         private const val CHANNEL_ID = "gameguard_protection"
         private const val NOTIFICATION_ID = 4201
         private const val VPN_ADDRESS = "10.111.0.1"
         private const val DNS_ADDRESS = "10.111.0.2"
         private const val UPSTREAM_DNS = "1.1.1.1"
         private val DEFAULT_BLOCKED_DOMAINS = setOf(
+            // Google ad delivery and measurement
             "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-            "adservice.google.com", "adnxs.com", "app-measurement.com"
+            "adservice.google.com", "app-measurement.com",
+            // Common third-party ad exchanges and in-app ad networks
+            "amazon-adsystem.com", "adnxs.com", "adsrvr.org", "adform.net",
+            "advertising.com", "bidswitch.net", "casalemedia.com", "contextweb.com",
+            "criteo.com", "criteo.net", "media.net", "moatads.com", "openx.net",
+            "pubmatic.com", "rubiconproject.com", "smaato.net", "smartadserver.com",
+            "taboola.com", "teads.tv", "outbrain.com",
+            // Mobile-game advertising networks; these may affect ad-supported features
+            "applovin.com", "vungle.com", "adcolony.com", "unityads.unity3d.com",
+            "chartboost.com", "inmobi.com", "ironsrc.com", "supersonicads.com",
+            "startappservice.com", "mintegral.com", "mbridge.com", "fyber.com"
         )
     }
 }
