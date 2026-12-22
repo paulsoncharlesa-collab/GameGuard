@@ -21,7 +21,7 @@ class DnsPacketProcessorTest {
         val response = DnsPacketProcessor.process(packetFor("content.example.test"), filter) { called = true; upstreamReply }
         assertNotNull(response)
         assertTrue(called)
-        assertEquals(0x80, response!![29].toInt() and 0xff)
+        assertEquals(0x80, response!![31].toInt() and 0xff)
     }
 
     @Test fun ignoresNonDnsTraffic() {
