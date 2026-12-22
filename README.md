@@ -1,25 +1,21 @@
 # GameGuard
 
-GameGuard is a privacy-first Android project exploring local ad-domain filtering without root access.
+GameGuard is a privacy-first Android prototype for local ad-domain filtering without root access.
 
-## Project status
+## Current milestone
 
-The Android app foundation and GitHub Actions build pipeline are in place. The current development milestone adds and tests the local hostname matching logic used by a future filtering service.
+- Local hostname rule matching with unit tests.
+- Android VPN service with a foreground notification and start/stop controls.
+- DNS-only routing: only queries to GameGuard's private DNS endpoint enter the VPN; other app traffic is not routed through it.
+- Matching domains receive an NXDOMAIN response. Other DNS queries are forwarded directly from the device to Cloudflare DNS using a VPN-protected socket.
+- Unit tests cover blocked queries, forwarded queries, and ignoring non-DNS packets.
 
-**The app does not yet block network traffic.** A working Android VPN service, DNS handling, rule management, and device testing are still required before ad blocking is available.
+**This is an early prototype, not a finished ad blocker.** The starter blocklist is small. DNS-over-HTTPS, DNS-over-TLS, IPv6 DNS, DNS-over-TCP, encrypted in-app ad delivery, and ads served from first-party content domains are not comprehensively filtered. Some Android apps may use their own encrypted DNS and bypass this DNS-only filter. Device testing is required before relying on it.
 
-## Design goals
+## Privacy
 
-- Run filtering locally on the Android device.
-- Do not route user traffic through GameGuard-operated servers.
-- Do not collect browsing, app-usage, or traffic data.
-- Support user-controlled allow/block rules.
-- Be transparent that domain filtering cannot reliably block ads served from the same domains as app content.
+GameGuard does not operate a proxy server and does not collect or upload traffic logs. DNS queries not blocked locally are sent directly from the device to the configured upstream resolver.
 
 ## Build
 
-GitHub Actions runs unit tests and builds a debug APK on pushes to `main`. The APK is published as a workflow artifact.
-
-## Current technical milestone
-
-`AdDomainFilter` performs exact-domain and subdomain matching with case-insensitive hostname normalization. It is a local rule-matching component only; it is not connected to Android network traffic yet.
+GitHub Actions runs unit tests and builds a debug APK on pushes to the main branch.
