@@ -64,9 +64,10 @@ class GameGuardVpnService : VpnService() {
             while (running.get()) {
                 val length = input.read(buffer)
                 if (length <= 0) continue
-                val response = DnsPacketProcessor.process(buffer.copyOf(length), filter) { query ->
-                    forwardDns(query)
-                } ?: continue
+                val response = DnsPacketProcessor.process(
+                    buffer.copyOf(length), filter, { query -> forwardDns(query) },
+                    { host, blocked -> recordDnsLookup(host, blocked) }
+                ) ?: continue
                 output.write(response)
             }
         } catch (_: Exception) {
@@ -75,6 +76,16 @@ class GameGuardVpnService : VpnService() {
             running.set(false)
             stopSelf()
         }
+    }
+
+    private fun recordDnsLookup(host: String, blocked: Boolean) {
+        // Recent DNS activity is stored locally for troubleshooting; nothing is uploaded.
+        val prefs = getSharedPreferences("gameguard_local", MODE_PRIVATE)
+        val previous = prefs.getString("recent_dns", "").orEmpty()
+        val line = (if (blocked) "BLOCKED " else "ALLOWED ") + host
+        val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() })
+            .distinct().take(100)
+        prefs.edit().putString("recent_dns", entries.joinToString("\n")).apply()
     }
 
     private fun forwardDns(query: ByteArray): ByteArray? = try {
