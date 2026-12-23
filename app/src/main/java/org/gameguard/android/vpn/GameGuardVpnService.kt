@@ -68,10 +68,11 @@ class GameGuardVpnService : VpnService() {
     }
 
     private fun processPackets(descriptor: ParcelFileDescriptor, filter: AdDomainFilter) {
-        val input = FileInputStream(descriptor.fileDescriptor)
-        val output = FileOutputStream(descriptor.fileDescriptor)
         val buffer = ByteArray(32767)
         try {
+            // Keep stream creation inside the guarded block so descriptor errors are recorded.
+            val input = FileInputStream(descriptor.fileDescriptor)
+            val output = FileOutputStream(descriptor.fileDescriptor)
             while (running.get()) {
                 val length = input.read(buffer)
                 if (length <= 0) continue
@@ -81,12 +82,27 @@ class GameGuardVpnService : VpnService() {
                 ) ?: continue
                 output.write(response)
             }
-        } catch (_: Exception) {
-            // Closing the TUN descriptor or stopping the service ends the loop.
+        } catch (error: Exception) {
+            // An exception during an intentional stop is expected; otherwise preserve it for diagnosis.
+            if (running.get()) {
+                setServiceState("error", "DNS worker stopped: " + (error.message ?: error.javaClass.simpleName))
+            }
         } finally {
             running.set(false)
+            try { descriptor.close() } catch (_: Exception) { }
+            if (tun === descriptor) tun = null
             stopSelf()
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Dismissing the launcher task must not stop the foreground VPN service.
+        if (running.get() && tun != null) {
+            setServiceState("running", "Protection remains active after GameGuard is dismissed")
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, notification("Protection is running in the background"))
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun recordDnsLookup(host: String, blocked: Boolean) {
