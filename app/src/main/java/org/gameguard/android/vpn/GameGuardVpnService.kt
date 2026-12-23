@@ -14,6 +14,9 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -109,9 +112,10 @@ class GameGuardVpnService : VpnService() {
         // DNS history and counters stay in private app storage; nothing is uploaded.
         val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         val previous = prefs.getString("recent_dns", "").orEmpty()
-        val line = (if (blocked) "BLOCKED " else "ALLOWED ") + host
-        val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() })
-            .distinct().take(100)
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val line = "$time  " + (if (blocked) "BLOCKED " else "ALLOWED ") + host
+        // Keep repeated requests: bursts and timing can reveal ad-loading behavior.
+        val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() }).take(100)
         val blockedCount = prefs.getInt("blocked_count", 0) + if (blocked) 1 else 0
         val allowedCount = prefs.getInt("allowed_count", 0) + if (blocked) 0 else 1
         prefs.edit()
