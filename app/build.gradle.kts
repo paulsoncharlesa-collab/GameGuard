@@ -15,7 +15,20 @@ android {
         versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    signingConfigs {
+        create("gameGuard") {
+            storeFile = file("${rootProject.projectDir}/gameguard-release.jks")
+            storePassword = System.getenv("GAMEGUARD_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = "gameguard"
+            keyPassword = System.getenv("GAMEGUARD_KEYSTORE_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("gameGuard")
+        }
+        release { isMinifyEnabled = false }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
