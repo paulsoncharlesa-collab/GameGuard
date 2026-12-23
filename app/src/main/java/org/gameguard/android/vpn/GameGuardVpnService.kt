@@ -205,7 +205,7 @@ class GameGuardVpnService : VpnService() {
             "pubmatic.com", "rubiconproject.com", "smaato.net", "smartadserver.com",
             "taboola.com", "teads.tv", "outbrain.com",
             // Mobile-game advertising networks; these may affect ad-supported features
-            "applovin.com", "prod-e.axon.ai", "vungle.com", "adcolony.com", "unityads.unity3d.com",
+            "applovin.com", "applvn.com", "prod-e.axon.ai", "vungle.com", "adcolony.com", "unityads.unity3d.com",
             "chartboost.com", "inmobi.com", "ironsrc.com", "supersonicads.com",
             "startappservice.com", "mintegral.com", "mbridge.com", "fyber.com"
         )
