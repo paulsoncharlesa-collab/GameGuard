@@ -46,6 +46,14 @@ class MainActivity : ComponentActivity() {
                     if (prepareIntent == null) startProtection() else vpnPermission.launch(prepareIntent)
                 },
                 onStop = { stopProtection() },
+                clearDnsLog = {
+                    getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+                        .remove("recent_dns")
+                        .putInt("blocked_count", 0)
+                        .putInt("allowed_count", 0)
+                        .remove("last_dns_at")
+                        .apply()
+                },
                 readDnsLog = { getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).getString("recent_dns", "").orEmpty() },
                 readStatus = {
                     val prefs = getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE)
@@ -78,6 +86,7 @@ class MainActivity : ComponentActivity() {
 private fun GameGuardApp(
     onStart: () -> Unit,
     onStop: () -> Unit,
+    clearDnsLog: () -> Unit,
     readDnsLog: () -> String,
     readStatus: () -> String
 ) {
@@ -114,6 +123,13 @@ private fun GameGuardApp(
                     serviceStatus = readStatus()
                 }, modifier = Modifier.padding(top = 12.dp)) {
                     Text("Refresh status & DNS activity")
+                }
+                OutlinedButton(onClick = {
+                    clearDnsLog()
+                    dnsLog = ""
+                    serviceStatus = readStatus()
+                }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Clear local DNS history")
                 }
                 Text(
                     if (dnsLog.isBlank()) "No DNS activity recorded yet. Start protection, use another app, then refresh. DNS history stays on this phone."
