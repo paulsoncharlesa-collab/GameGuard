@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
             startProtection()
         } else {
             getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+                .putBoolean(BootReceiver.KEY_AUTO_START_ENABLED, false)
                 .putString("service_status", "permission_denied")
                 .putString("service_detail", "VPN permission was not approved")
                 .apply()
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startProtection() {
         getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(BootReceiver.KEY_AUTO_START_ENABLED, true)
             .putString("service_status", "starting")
             .putString("service_detail", "Starting the local DNS filter")
             .apply()
@@ -77,6 +79,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopProtection() {
+        getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(BootReceiver.KEY_AUTO_START_ENABLED, false)
+            .apply()
         val intent = Intent(this, GameGuardVpnService::class.java).setAction(GameGuardVpnService.ACTION_STOP)
         startService(intent)
     }
