@@ -27,6 +27,14 @@ jobs:
           gradle-version: "9.9.4"
       - name: Run unit tests
         run: gradle :app:testDebugUnitTest
+      - name: Verify signing secrets are configured
+        env:
+          GAMEGUARD_KEYSTORE_BASE64: ${{ secrets.GAMEGUARD_KEYSTORE_BASE64 }}
+          GAMEGUARD_KEYSTORE_PASSWORD: ${{ secrets.GAMEGUARD_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$GAMEGUARD_KEYSTORE_BASE64" || { echo "Missing GAMEGUARD_KEYSTORE_BASE64"; exit 1; }
+          test -n "$GAMEGUARD_KEYSTORE_PASSWORD" || { echo "Missing GAMEGUARD_KEYSTORE_PASSWORD"; exit 1; }
+          echo "Both signing secrets are available to this workflow."
       - name: Build debug APK
         run: gradle :app:assembleDebug
       - name: Upload APK
