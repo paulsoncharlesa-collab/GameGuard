@@ -251,7 +251,7 @@ class ForegroundAppMonitorService : Service() {
         private const val CHANNEL_ID = "gameguard_auto_protection"
         private const val NOTIFICATION_ID = 4202
         private const val POLL_INTERVAL_MS = 800L
-        private const val EVENT_LOOKBACK_MS = 10_000L
+        private const val EVENT_LOOKBACK_MS = 1_000L
         private const val RETRY_INTERVAL_MS = 5_000L
     }
 }
