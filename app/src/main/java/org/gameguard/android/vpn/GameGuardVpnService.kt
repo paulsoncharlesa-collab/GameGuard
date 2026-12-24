@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import android.os.Debug
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import org.gameguard.android.filter.AdDomainFilter
 import java.io.FileInputStream
@@ -72,13 +75,42 @@ class GameGuardVpnService : VpnService() {
 
     private fun processPackets(descriptor: ParcelFileDescriptor, filter: AdDomainFilter) {
         val buffer = ByteArray(32767)
+        var readCount = 0L
+        var zeroReadCount = 0L
+        var readCpuNanos = 0L
+        var readWallNanos = 0L
         try {
             // Keep stream creation inside the guarded block so descriptor errors are recorded.
             val input = FileInputStream(descriptor.fileDescriptor)
             val output = FileOutputStream(descriptor.fileDescriptor)
             while (running.get()) {
+                val wallStart = SystemClock.elapsedRealtimeNanos()
+                val cpuStart = Debug.threadCpuTimeNanos()
                 val length = input.read(buffer)
-                if (length <= 0) continue
+                readWallNanos += SystemClock.elapsedRealtimeNanos() - wallStart
+                readCpuNanos += (Debug.threadCpuTimeNanos() - cpuStart).coerceAtLeast(0L)
+                readCount++
+                if (length == 0) zeroReadCount++
+                if (readCount % 64L == 0L) {
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                        .putLong("worker_read_count", readCount)
+                        .putLong("worker_zero_reads", zeroReadCount)
+                        .putLong("worker_read_cpu_ms", readCpuNanos / 1_000_000L)
+                        .putLong("worker_read_wall_ms", readWallNanos / 1_000_000L)
+                        .apply()
+                }
+                // A closed TUN descriptor returns -1. Continuing on EOF would spin the
+                // worker continuously and can account for hours of background CPU.
+                if (length < 0) {
+                    if (running.get()) setServiceState("error", "DNS tunnel closed unexpectedly")
+                    break
+                }
+                if (length == 0) {
+                    // A zero-length read should be rare for a non-empty TUN buffer.
+                    // Yield briefly rather than allowing a pathological driver response to spin.
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+                    continue
+                }
                 val response = DnsPacketProcessor.process(
                     buffer.copyOf(length), filter, { query -> forwardDns(query) },
                     { host, blocked -> recordDnsLookup(host, blocked) }
@@ -91,6 +123,12 @@ class GameGuardVpnService : VpnService() {
                 setServiceState("error", "DNS worker stopped: " + (error.message ?: error.javaClass.simpleName))
             }
         } finally {
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                .putLong("worker_read_count", readCount)
+                .putLong("worker_zero_reads", zeroReadCount)
+                .putLong("worker_read_cpu_ms", readCpuNanos / 1_000_000L)
+                .putLong("worker_read_wall_ms", readWallNanos / 1_000_000L)
+                .apply()
             running.set(false)
             try { descriptor.close() } catch (_: Exception) { }
             if (tun === descriptor) tun = null
@@ -111,19 +149,25 @@ class GameGuardVpnService : VpnService() {
     private fun recordDnsLookup(host: String, blocked: Boolean) {
         // DNS history and counters stay in private app storage; nothing is uploaded.
         val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-        val previous = prefs.getString("recent_dns", "").orEmpty()
-        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        val line = "$time  " + (if (blocked) "BLOCKED " else "ALLOWED ") + host
-        // Keep repeated requests: bursts and timing can reveal ad-loading behavior.
-        val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() }).take(100)
         val blockedCount = prefs.getInt("blocked_count", 0) + if (blocked) 1 else 0
         val allowedCount = prefs.getInt("allowed_count", 0) + if (blocked) 0 else 1
-        prefs.edit()
-            .putString("recent_dns", entries.joinToString("\n"))
+        val editor = prefs.edit()
             .putInt("blocked_count", blockedCount)
             .putInt("allowed_count", allowedCount)
             .putLong("last_dns_at", System.currentTimeMillis())
-            .apply()
+
+        // Detailed per-query history is useful while the user is viewing GameGuard,
+        // but repeatedly rebuilding and writing the 100-line log in the background
+        // adds avoidable work. DNS filtering and counters continue while the screen sleeps.
+        val screenInteractive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        if (screenInteractive) {
+            val previous = prefs.getString("recent_dns", "").orEmpty()
+            val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            val line = "$time  " + (if (blocked) "BLOCKED " else "ALLOWED ") + host
+            val entries = (listOf(line) + previous.lines().filter { it.isNotBlank() }).take(100)
+            editor.putString("recent_dns", entries.joinToString("\n"))
+        }
+        editor.apply()
     }
 
     private fun setServiceState(state: String, detail: String) {
