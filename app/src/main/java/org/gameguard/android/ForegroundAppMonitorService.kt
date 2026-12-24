@@ -18,7 +18,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.gameguard.android.vpn.GameGuardVpnService
@@ -33,6 +32,7 @@ class ForegroundAppMonitorService : Service() {
     private var lastEventTime = 0L
     private var foregroundPackage: String? = null
     private var vpnRequested = false
+    private var lastVpnAttemptAt = 0L
     private var receiverRegistered = false
 
     private val poll = object : Runnable {
@@ -134,7 +134,8 @@ class ForegroundAppMonitorService : Service() {
         val current = foregroundPackage
         val shouldProtect = !current.isNullOrBlank() &&
             current != packageName &&
-            current != homePackage()
+            current != homePackage() &&
+            current != "com.android.systemui"
 
         if (shouldProtect && vpnRequested &&
             getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE)
@@ -143,8 +144,9 @@ class ForegroundAppMonitorService : Service() {
             vpnRequested = false
         }
 
-        if (shouldProtect && !vpnRequested) {
+        if (shouldProtect && !vpnRequested && now - lastVpnAttemptAt >= RETRY_INTERVAL_MS) {
             vpnRequested = true
+            lastVpnAttemptAt = now
             setState("starting", "Opening $current; starting DNS protection")
             val vpnIntent = Intent(this, GameGuardVpnService::class.java)
                 .setAction(GameGuardVpnService.ACTION_START)
@@ -170,15 +172,8 @@ class ForegroundAppMonitorService : Service() {
     }
 
     private fun stopVpn() {
-        if (vpnRequested || isServiceRunning()) {
-            stopService(Intent(this, GameGuardVpnService::class.java))
-        }
+        stopService(Intent(this, GameGuardVpnService::class.java))
         vpnRequested = false
-    }
-
-    private fun isServiceRunning(): Boolean {
-        // vpnRequested is the authoritative in-process state; stopService is safe if already stopped.
-        return vpnRequested
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -257,5 +252,6 @@ class ForegroundAppMonitorService : Service() {
         private const val NOTIFICATION_ID = 4202
         private const val POLL_INTERVAL_MS = 800L
         private const val EVENT_LOOKBACK_MS = 10_000L
+        private const val RETRY_INTERVAL_MS = 5_000L
     }
 }
