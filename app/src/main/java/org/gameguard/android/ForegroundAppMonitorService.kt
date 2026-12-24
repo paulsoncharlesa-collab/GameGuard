@@ -230,7 +230,17 @@ class ForegroundAppMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep the foreground monitor alive when its launcher task is dismissed.
+        // Some device builds are aggressive about services whose launcher task
+        // was swiped away. Reassert the foreground notification and monitoring.
+        if (isEnabled()) {
+            startForeground(NOTIFICATION_ID, notification("Automatic protection is on"))
+            handler.removeCallbacks(poll)
+            if (isInteractive()) {
+                handler.post(poll)
+            } else {
+                pauseForScreenOff()
+            }
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -240,7 +250,10 @@ class ForegroundAppMonitorService : Service() {
             try { unregisterReceiver(screenReceiver) } catch (_: Exception) { }
             receiverRegistered = false
         }
-        stopVpn()
+        // Do not tear down the VPN during an automatic monitor restart. The
+        // sticky monitor service will resume and decide whether VPN is needed.
+        // Explicit user shutdown clears this flag before onDestroy is reached.
+        if (!isEnabled()) stopVpn()
         super.onDestroy()
     }
 
