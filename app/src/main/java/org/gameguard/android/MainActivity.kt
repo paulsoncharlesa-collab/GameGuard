@@ -1,9 +1,12 @@
 package org.gameguard.android
 
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +31,7 @@ import org.gameguard.android.vpn.GameGuardVpnService
 class MainActivity : ComponentActivity() {
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            startProtection()
+            startAutomaticProtection()
         } else {
             getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
                 .putString("service_status", "permission_denied")
@@ -41,10 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GameGuardApp(
-                onStart = {
-                    val prepareIntent = VpnService.prepare(this)
-                    if (prepareIntent == null) startProtection() else vpnPermission.launch(prepareIntent)
-                },
+                onStart = { requestAutomaticProtection() },
                 onStop = { stopProtection() },
                 clearDnsLog = {
                     getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
@@ -67,18 +67,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startProtection() {
-        getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun requestAutomaticProtection() {
+        if (!hasUsageAccess()) {
+            getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+                .putString("service_status", "needs_usage_access")
+                .putString("service_detail", "Allow Usage Access for GameGuard in Android Settings, then tap Start again")
+                .apply()
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
+        }
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent == null) startAutomaticProtection() else vpnPermission.launch(prepareIntent)
+    }
+
+    private fun startAutomaticProtection() {
+        val prefs = getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean(ForegroundAppMonitorService.KEY_AUTO_ENABLED, true)
             .putString("service_status", "starting")
-            .putString("service_detail", "Starting the local DNS filter")
+            .putString("service_detail", "Starting automatic foreground-app protection")
             .apply()
-        val intent = Intent(this, GameGuardVpnService::class.java).setAction(GameGuardVpnService.ACTION_START)
+        val intent = Intent(this, ForegroundAppMonitorService::class.java)
+            .setAction(ForegroundAppMonitorService.ACTION_START)
         ContextCompat.startForegroundService(this, intent)
     }
 
     private fun stopProtection() {
-        val intent = Intent(this, GameGuardVpnService::class.java).setAction(GameGuardVpnService.ACTION_STOP)
-        startService(intent)
+        getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(ForegroundAppMonitorService.KEY_AUTO_ENABLED, false)
+            .putString("service_status", "stopped")
+            .putString("service_detail", "Automatic protection is turned off")
+            .apply()
+        stopService(Intent(this, ForegroundAppMonitorService::class.java))
+        stopService(Intent(this, GameGuardVpnService::class.java))
     }
 }
 
@@ -93,7 +123,8 @@ private fun GameGuardApp(
     var dnsLog by remember { mutableStateOf("") }
     var serviceStatus by remember { mutableStateOf(readStatus()) }
     val state = serviceStatus.substringBefore("|")
-    val isStartingOrRunning = state == "starting" || state == "running"
+    val autoProtectionEnabled = state == "starting" || state == "running" ||
+        state == "watching" || state == "screen_off"
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -102,21 +133,21 @@ private fun GameGuardApp(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("GameGuard", style = MaterialTheme.typography.headlineLarge)
-                Text("Local DNS ad-domain filtering", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                Text("Automatic local DNS ad-domain filtering", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     "VPN status: $serviceStatus".replace("|", "\n"),
                     modifier = Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodyMedium
                 )
                 Button(onClick = {
-                    if (isStartingOrRunning) {
+                    if (autoProtectionEnabled) {
                         onStop()
-                        serviceStatus = "stopping|Stopping local DNS protection"
+                        serviceStatus = "stopped|Automatic protection is turned off"
                     } else {
                         onStart()
-                        serviceStatus = "starting|Waiting for Android VPN approval or service startup"
+                        serviceStatus = "starting|Setting up automatic protection"
                     }
                 }, modifier = Modifier.padding(top = 20.dp)) {
-                    Text(if (isStartingOrRunning) "Stop protection" else "Start protection")
+                    Text(if (autoProtectionEnabled) "Turn off protection" else "Start automatic protection")
                 }
                 OutlinedButton(onClick = {
                     dnsLog = readDnsLog()
@@ -132,7 +163,11 @@ private fun GameGuardApp(
                     Text("Clear local DNS history")
                 }
                 Text(
-                    if (dnsLog.isBlank()) "No DNS activity recorded yet. Start protection, use another app, then refresh. DNS history stays on this phone."
+                    "First setup requires Android Usage Access and VPN approval. Usage Access lets GameGuard identify the foreground app name; it does not read screen contents. Protection pauses on the home screen and when the display turns off.",
+                    modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    if (dnsLog.isBlank()) "No DNS activity recorded yet. Start automatic protection, use another app, then refresh. DNS history stays on this phone."
                     else "Recent DNS activity (stored only on this phone):\n$dnsLog",
                     modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
                 )
