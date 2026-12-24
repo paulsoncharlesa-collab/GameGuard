@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
+import android.os.Debug
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -73,19 +75,42 @@ class GameGuardVpnService : VpnService() {
 
     private fun processPackets(descriptor: ParcelFileDescriptor, filter: AdDomainFilter) {
         val buffer = ByteArray(32767)
+        var readCount = 0L
+        var zeroReadCount = 0L
+        var readCpuNanos = 0L
+        var readWallNanos = 0L
         try {
             // Keep stream creation inside the guarded block so descriptor errors are recorded.
             val input = FileInputStream(descriptor.fileDescriptor)
             val output = FileOutputStream(descriptor.fileDescriptor)
             while (running.get()) {
+                val wallStart = SystemClock.elapsedRealtimeNanos()
+                val cpuStart = Debug.threadCpuTimeNanos()
                 val length = input.read(buffer)
+                readWallNanos += SystemClock.elapsedRealtimeNanos() - wallStart
+                readCpuNanos += (Debug.threadCpuTimeNanos() - cpuStart).coerceAtLeast(0L)
+                readCount++
+                if (length == 0) zeroReadCount++
+                if (readCount % 64L == 0L) {
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                        .putLong("worker_read_count", readCount)
+                        .putLong("worker_zero_reads", zeroReadCount)
+                        .putLong("worker_read_cpu_ms", readCpuNanos / 1_000_000L)
+                        .putLong("worker_read_wall_ms", readWallNanos / 1_000_000L)
+                        .apply()
+                }
                 // A closed TUN descriptor returns -1. Continuing on EOF would spin the
                 // worker continuously and can account for hours of background CPU.
                 if (length < 0) {
                     if (running.get()) setServiceState("error", "DNS tunnel closed unexpectedly")
                     break
                 }
-                if (length == 0) continue
+                if (length == 0) {
+                    // A zero-length read should be rare for a non-empty TUN buffer.
+                    // Yield briefly rather than allowing a pathological driver response to spin.
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+                    continue
+                }
                 val response = DnsPacketProcessor.process(
                     buffer.copyOf(length), filter, { query -> forwardDns(query) },
                     { host, blocked -> recordDnsLookup(host, blocked) }
@@ -98,6 +123,12 @@ class GameGuardVpnService : VpnService() {
                 setServiceState("error", "DNS worker stopped: " + (error.message ?: error.javaClass.simpleName))
             }
         } finally {
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                .putLong("worker_read_count", readCount)
+                .putLong("worker_zero_reads", zeroReadCount)
+                .putLong("worker_read_cpu_ms", readCpuNanos / 1_000_000L)
+                .putLong("worker_read_wall_ms", readWallNanos / 1_000_000L)
+                .apply()
             running.set(false)
             try { descriptor.close() } catch (_: Exception) { }
             if (tun === descriptor) tun = null
