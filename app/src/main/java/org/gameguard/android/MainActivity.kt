@@ -61,7 +61,11 @@ class MainActivity : ComponentActivity() {
                     val detail = prefs.getString("service_detail", "Protection has not been started").orEmpty()
                     val blocked = prefs.getInt("blocked_count", 0)
                     val allowed = prefs.getInt("allowed_count", 0)
-                    "$status|$detail|DNS lookups: $blocked blocked, $allowed allowed"
+                    val reads = prefs.getLong("worker_read_count", 0)
+                    val zeroReads = prefs.getLong("worker_zero_reads", 0)
+                    val readCpuMs = prefs.getLong("worker_read_cpu_ms", 0)
+                    val readWallMs = prefs.getLong("worker_read_wall_ms", 0)
+                    "$status|$detail|DNS lookups: $blocked blocked, $allowed allowed|VPN worker diagnostics: $reads reads, $zeroReads zero-length reads, $readCpuMs ms CPU during $readWallMs ms spent inside reads"
                 }
             )
         }
