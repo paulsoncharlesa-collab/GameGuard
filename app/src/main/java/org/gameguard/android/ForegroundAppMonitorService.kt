@@ -117,7 +117,7 @@ class ForegroundAppMonitorService : Service() {
 
         val now = System.currentTimeMillis()
         val usage = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
-        val events = usage.queryEvents(lastEventTime.coerceAtMost(now - 1), now)
+        val events = usage.queryEvents((lastEventTime - 1_000L).coerceAtLeast(0L).coerceAtMost(now - 1), now)
         val event = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
@@ -135,6 +135,13 @@ class ForegroundAppMonitorService : Service() {
         val shouldProtect = !current.isNullOrBlank() &&
             current != packageName &&
             current != homePackage()
+
+        if (shouldProtect && vpnRequested &&
+            getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE)
+                .getString("service_status", "") == "error"
+        ) {
+            vpnRequested = false
+        }
 
         if (shouldProtect && !vpnRequested) {
             vpnRequested = true
