@@ -44,6 +44,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             GameGuardApp(
+                appVersion = run {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    "v${info.versionName} (build ${info.longVersionCode})"
+                },
                 onStart = { requestAutomaticProtection() },
                 onStop = { stopProtection() },
                 clearDnsLog = {
@@ -114,6 +118,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GameGuardApp(
+    appVersion: String,
     onStart: () -> Unit,
     onStop: () -> Unit,
     clearDnsLog: () -> Unit,
@@ -174,6 +179,12 @@ private fun GameGuardApp(
                 Text(
                     "Only DNS requests are routed through GameGuard. Other app traffic stays on its normal network path. Some ad-supported app features may be affected by broader blocking rules; disable protection if an app stops working.",
                     modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "GameGuard $appVersion",
+                    modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
