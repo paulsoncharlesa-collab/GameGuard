@@ -155,7 +155,15 @@ class GameGuardVpnService : VpnService() {
         tun = null
         worker = null
         // Preserve a startup error so the screen can explain why the VPN did not start.
-        if (wasActive) setServiceState("stopped", "Local DNS protection is stopped")
+        if (wasActive) {
+            val autoEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                .getBoolean("auto_protection_enabled", false)
+            if (autoEnabled) {
+                setServiceState("watching", "Automatic protection is on; DNS VPN is paused until another app is foreground")
+            } else {
+                setServiceState("stopped", "Local DNS protection is stopped")
+            }
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
