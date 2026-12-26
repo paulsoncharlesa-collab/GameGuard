@@ -34,6 +34,8 @@ class ForegroundAppMonitorService : Service() {
     private var vpnRequested = false
     private var lastVpnAttemptAt = 0L
     private var receiverRegistered = false
+    private var lastPublishedState: String? = null
+    private var lastNotificationMessage: String? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -199,10 +201,14 @@ class ForegroundAppMonitorService : Service() {
     }
 
     private fun setState(state: String, detail: String) {
-        getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
-            .putString("service_status", state)
-            .putString("service_detail", detail)
-            .apply()
+        val value = "$state|$detail"
+        if (lastPublishedState != value) {
+            lastPublishedState = value
+            getSharedPreferences(GameGuardVpnService.PREFERENCES, MODE_PRIVATE).edit()
+                .putString("service_status", state)
+                .putString("service_detail", detail)
+                .apply()
+        }
     }
 
     private fun createNotificationChannel() {
@@ -223,6 +229,8 @@ class ForegroundAppMonitorService : Service() {
             .build()
 
     private fun updateNotification(message: String) {
+        if (lastNotificationMessage == message) return
+        lastNotificationMessage = message
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, notification(message))
     }
@@ -263,8 +271,8 @@ class ForegroundAppMonitorService : Service() {
         const val KEY_AUTO_ENABLED = "auto_protection_enabled"
         private const val CHANNEL_ID = "gameguard_auto_protection"
         private const val NOTIFICATION_ID = 4202
-        private const val POLL_INTERVAL_MS = 800L
-        private const val EVENT_LOOKBACK_MS = 1_000L
+        private const val POLL_INTERVAL_MS = 1_500L
+        private const val EVENT_LOOKBACK_MS = 10_000L
         private const val RETRY_INTERVAL_MS = 5_000L
     }
 }
